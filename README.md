@@ -70,6 +70,8 @@ Run `swift test`, build with `scripts/build-app.sh debug`, and set `NOTWINDOWS_H
 
 At launch, [`WineEnvironment`](Sources/notwindows/Wine/WineEnvironment.swift) turns a game's settings into the environment Sikarugir's wrapper launcher exports, so renderer DLLs load straight from the shared runtime and nothing is copied into the prefix.
 
+Wine programs also load a [small library](Sources/notwindows-dock-icons/DockIcons.m) that takes them out of the Dock when their last window is gone. Wine leaves their icons there, so Steam would have two.
+
 ## Credits & licensing
 
 The Wine engines, the runtime (MoltenVK, KosmicKrisp, DXVK, D9VK, DXMT, cnc-ddraw, GStreamer) and winetricks come from the [Sikarugir project](https://github.com/Sikarugir-App/Sikarugir) under their own licenses (Wine is LGPL-2.1). D3DMetal is © Apple and covered by the Game Porting Toolkit license, which doesn't allow commercial ports. notwindows isn't affiliated with Sikarugir, CodeWeavers or Apple.

@@ -65,7 +65,12 @@ struct WineSession {
             cacheDirectory: game.cacheDirectory,
             measuresFrames: measuresFrames
         )
-        if let x87Loader { env["ROSETTA_X87_PATH"] = x87Loader.path }
+        if let x87Loader {
+            // Without the library below, because its loader changes programs as they start and the two are untested together.
+            env["ROSETTA_X87_PATH"] = x87Loader.path
+        } else if env["DYLD_INSERT_LIBRARIES"] == nil, let icons = DockIcons.library {
+            env["DYLD_INSERT_LIBRARIES"] = icons.path
+        }
         if game.isSteamGame, let appID = game.steamAppID {
             // Tells Steamworks which app this is, so it doesn't relaunch the game through the Steam client.
             env["SteamAppId"] = String(appID)

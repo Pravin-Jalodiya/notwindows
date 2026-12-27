@@ -36,5 +36,9 @@ cp Resources/mac-rules.json "$APP/Contents/Resources/mac-rules.json"
 cp -R Resources/rosettax87 "$APP/Contents/Resources/rosettax87"
 mkdir -p "$APP/Contents/Resources/winerosetta"
 cp Resources/winerosetta/winerosetta.dll "$APP/Contents/Resources/winerosetta/"
+# Wine programs load this one. The engines are Intel builds, so it needs both architectures.
+clang -dynamiclib -arch x86_64 -arch arm64 -mmacosx-version-min="$MIN_MACOS" -Os -lobjc -framework CoreFoundation -framework Security \
+  -o "$APP/Contents/Resources/dockicons.dylib" Sources/notwindows-dock-icons/DockIcons.m
+codesign --force --sign - "$APP/Contents/Resources/dockicons.dylib" 2>/dev/null
 codesign --force --deep --sign - "$APP" >/dev/null
 echo "Built $APP"
