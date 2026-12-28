@@ -338,10 +338,10 @@ struct LibraryGridView: View {
                         Button("Install from Setup File…") { navigation.addGameMode = .installer }
                         if library.canGetSteam { GetSteamButton(library: library, navigation: navigation).labelStyle(.titleOnly) }
                     }
+                    .fixedSize()
                     Button("Import Sikarugir Wrapper…") { navigation.importWrapper(into: library) }
                         .buttonStyle(.link)
                 }
-                .fixedSize()
             }
         case .favorites:
             ContentUnavailableView {
