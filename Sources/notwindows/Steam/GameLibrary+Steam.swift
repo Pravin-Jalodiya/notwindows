@@ -7,6 +7,62 @@ extension GameLibrary {
         games.filter { $0.launcherID == launcherID }
     }
 
+    // MARK: Getting Steam
+
+    static let steamSetup = URL(string: "https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe")!
+
+    /// Whether to offer Steam: there's none in the library, and none on its way.
+    var canGetSteam: Bool { !games.contains(where: \.isSteamLauncher) && steamInstall.flatMap(game) == nil }
+
+    /// Installs the Windows Steam client into a prefix of its own and opens it, for the player to sign in there.
+    /// Returns its entry in the library, which goes away again if Steam can't be installed.
+    @discardableResult
+    func getSteam() -> UUID? {
+        guard canGetSteam else { return nil }
+        var steam = Game(name: "Steam")
+        steam.settings = startingSettings(for: steam)
+        save(steam)
+        let id = steam.id
+        guard let activity = begin(id, "Downloading Steam…") else { return nil }
+        steamInstall = id
+        activityTasks[id] = Task {
+            let isInstalled = await installSteam(activity)
+            end(activity)
+            steamInstall = nil
+            if isInstalled {
+                play(id)
+                show(Toast(symbol: "cloud.fill", title: "Opening Steam for the first time",
+                           detail: "It updates itself first, which can take a few minutes. Then sign in in its window.", tint: .blue), for: id)
+                return
+            }
+            // Setting up Windows isn't interrupted, so it can still be going on.
+            if let game = game(id) { _ = await preparations[Self.key(game.prefixURL)]?.task.value }
+            if let game = game(id), game.executableURL == nil, state(of: id) == .idle { remove(game) }
+        }
+        return id
+    }
+
+    private func installSteam(_ activity: Activity) async -> Bool {
+        let id = activity.gameID
+        do {
+            let setup = try await downloadSteamSetup()
+            defer { try? FileManager.default.removeItem(at: setup) }
+            guard await prepare(id, for: activity), isCurrent(activity), let session = session(for: id) else { return false }
+            progress(activity, "Installing Steam…")
+            let status = try await session.run(executable: setup, arguments: "/S", log: session.game.lastLogURL)
+            guard isCurrent(activity) else { return false }
+            guard let folder = SteamLibraryScanner.steamRoot(in: session.game.prefixURL),
+                  let steam = Game.resolve("steam.exe", in: folder), steam.exists else {
+                throw ProcessRunner.Failure(command: "SteamSetup.exe", status: status, output: LogDiagnostics.readLog(session.game.lastLogURL) ?? "")
+            }
+            chooseExecutable(steam, for: id)
+            return true
+        } catch {
+            if isCurrent(activity) { report("Couldn't install Steam", error) }
+            return false
+        }
+    }
+
     // MARK: Library sync
 
     /// Mirrors the games Windows Steam has installed into library entries that share Steam's prefix.

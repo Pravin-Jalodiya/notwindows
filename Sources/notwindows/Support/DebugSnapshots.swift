@@ -107,6 +107,8 @@ enum DebugSnapshots {
             NSApp.stopModal(withCode: .init(1000 + (Int(argument) ?? 0)))
         case "add":
             navigation.addGameMode = argument == "installer" ? .installer : .existing
+        case "getsteam":
+            navigation.getSteam(into: library)
         case "dismiss":
             navigation.addGameMode = nil
         case "key":

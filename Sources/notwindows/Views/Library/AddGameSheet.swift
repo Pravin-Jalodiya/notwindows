@@ -6,6 +6,18 @@ private enum PrefixSelection: Hashable {
     case chooseFolder
 }
 
+/// Installs Steam for Windows, for its games to show up in the library.
+struct GetSteamButton: View {
+    let library: GameLibrary
+    let navigation: AppNavigation
+
+    var body: some View {
+        Button("Get Steam", systemImage: "cloud") { navigation.getSteam(into: library) }
+            .disabled(!library.canRunGames)
+            .help("Installs Steam for Windows. You sign in in Steam's own window.")
+    }
+}
+
 struct AddGameSheet: View {
     @Environment(GameLibrary.self) private var library
     @Environment(EngineManager.self) private var engines
@@ -84,6 +96,11 @@ struct AddGameSheet: View {
         }
         .padding(24)
         .frame(width: 520)
+        .onAppear {
+            guard let setup = navigation.setupFile else { return }
+            navigation.setupFile = nil
+            use(setup)
+        }
     }
 
     private var prefixPicker: some View {
@@ -114,11 +131,14 @@ struct AddGameSheet: View {
             "Point at the game's .exe — it can live anywhere on your Mac. notwindows gives it its own Windows prefix and settings."
         case (.existing, let owner?):
             "The game runs in \(owner)'s prefix, sharing its C: drive and installed programs. Its settings stay its own."
-        case (.installer, nil):
-            "notwindows creates a fresh prefix and runs the installer. When it finishes you'll pick the game's executable."
-        case (.installer, let owner?):
-            "notwindows runs the installer in \(owner)'s prefix. When it finishes you'll pick the game's executable."
+        case (.installer, let owner):
+            "notwindows \(owner == nil ? "creates a fresh prefix and " : "")\(installing)\(owner.map { " in \($0)'s prefix" } ?? ""). Then you pick the game's executable, unless it's clear which one it is."
         }
+    }
+
+    private var installing: String {
+        guard let file, SetupFile.isArchive(file) else { return "runs the installer" }
+        return "unpacks the archive"
     }
 
     private var selectedPrefix: URL? {
@@ -200,7 +220,7 @@ struct AddGameSheet: View {
                             .font(.system(size: 34, weight: .light))
                             .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
                             .symbolEffect(.bounce, value: isTargeted)
-                        Text(mode == .existing ? "Drop the game's .exe here" : "Drop the installer here")
+                        Text(mode == .existing ? "Drop the game's .exe here" : "Drop the installer, .zip or .iso here")
                             .font(.headline)
                         Text("or click to browse")
                             .font(.callout)
@@ -227,11 +247,12 @@ struct AddGameSheet: View {
 
     private func choose() {
         let message = mode == .existing ? "Choose the game's executable" : "Choose the game's installer"
-        guard let url = Panels.chooseFile(message: message, types: Panels.windowsExecutableTypes) else { return }
+        guard let url = Panels.chooseFile(message: message, types: Panels.windowsExecutableTypes + (mode == .installer ? Panels.archiveTypes : [])) else { return }
         use(url)
     }
 
     private func use(_ url: URL) {
+        if SetupFile.isSetup(url) { mode = .installer }
         file = url
         icon = PEIconExtractor.image(fromExecutableAt: url)
         palette = icon?.palette()

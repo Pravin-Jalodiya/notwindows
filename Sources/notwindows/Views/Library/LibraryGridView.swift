@@ -84,7 +84,7 @@ extension GameLibrary {
 
     /// What keeps a game from playing, or went wrong last time.
     func attention(_ game: Game) -> String? {
-        guard let executable = game.executableURL else { return "Needs an executable" }
+        guard let executable = game.executableURL else { return state(of: game.id).isBusy ? nil : "Needs an executable" }
         if !executable.exists { return "Its executable is missing" }
         if engine(of: game) == nil { return "Its Wine engine isn't installed" }
         if game.lastSession?.isQuickCrash == true { return "Quit right after starting" }
@@ -124,8 +124,6 @@ struct RecentSection {
 
 struct LibraryGridView: View {
     @Environment(GameLibrary.self) private var library
-    @Environment(EngineManager.self) private var engines
-    @Environment(RuntimeManager.self) private var runtime
     @Environment(AppNavigation.self) private var navigation
 
     let filter: LibraryFilter
@@ -160,9 +158,7 @@ struct LibraryGridView: View {
         return library.recentGames.first
     }
 
-    private var needsSetup: Bool {
-        runtime.current == nil || engines.installed.isEmpty || !runtime.isRosettaInstalled
-    }
+    private var needsSetup: Bool { !library.canRunGames }
 
     /// The games as they're laid out, for moving through them with the arrow keys.
     private var rows: [[UUID]] {
@@ -333,13 +329,19 @@ struct LibraryGridView: View {
                     BreathingSymbol(name: "gamecontroller.fill")
                 }
             } description: {
-                Text("Add a game you've already installed, run a setup file into a fresh prefix, or bring over a Sikarugir wrapper. You can also drop an .exe anywhere in this window.")
+                Text("Add a game you've already installed, run a setup file into a fresh prefix, or bring over a Sikarugir wrapper. You can also drop an .exe, .zip or .iso anywhere in this window.")
             } actions: {
-                Button("Add Installed Game…") { navigation.addGameMode = .existing }
-                    .buttonStyle(.borderedProminent)
-                Button("Install from Setup File…") { navigation.addGameMode = .installer }
-                Button("Import Sikarugir Wrapper…") { navigation.importWrapper(into: library) }
-                    .buttonStyle(.link)
+                VStack(spacing: 10) {
+                    HStack {
+                        Button("Add Installed Game…") { navigation.addGameMode = .existing }
+                            .buttonStyle(.borderedProminent)
+                        Button("Install from Setup File…") { navigation.addGameMode = .installer }
+                        if library.canGetSteam { GetSteamButton(library: library, navigation: navigation).labelStyle(.titleOnly) }
+                    }
+                    Button("Import Sikarugir Wrapper…") { navigation.importWrapper(into: library) }
+                        .buttonStyle(.link)
+                }
+                .fixedSize()
             }
         case .favorites:
             ContentUnavailableView {

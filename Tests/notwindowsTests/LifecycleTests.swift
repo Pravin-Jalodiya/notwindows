@@ -26,6 +26,13 @@ struct FakeWine {
         exit 0 ;;
     taskkill) [ -f stubborn ] || rm -f running ;;
     /nowhere/*) exit 1 ;;
+    *BrokenSteamSetup.exe) exit 1 ;;
+    *SteamSetup.exe) mkdir -p "drive_c/Program Files (x86)/Steam"; touch "drive_c/Program Files (x86)/Steam/Steam.exe"; exit 0 ;;
+    *setup_quest.exe)
+        # GOG's installers keep the dates their files had.
+        mkdir -p "drive_c/GOG Games/Quest/bin"; cd "drive_c/GOG Games/Quest"
+        echo '{"gameId":"1","playTasks":[{"type":"URLTask"},{"isPrimary":true,"type":"FileTask","path":"bin\\\\quest.exe","arguments":"-windowed","workingDir":"bin"}]}' > goggame-1.info
+        touch bin/quest.exe bin/editor.exe; touch -t 201501010000 goggame-1.info bin/quest.exe bin/editor.exe; exit 0 ;;
     *unins000.exe) [ -f cancels ] || rm -rf drive_c/Games/Listed; exit 0 ;;
     *) case "$2" in steam://*) exit 0 ;; esac
        [ "$2" = -shutdown ] && { rm -f running; exit 0; }

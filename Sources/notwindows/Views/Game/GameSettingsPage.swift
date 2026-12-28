@@ -48,7 +48,7 @@ struct GameSettingsPage: View {
 
     @ViewBuilder
     private var general: some View {
-        if game.executablePath.isEmpty || library.candidates[gameID] != nil {
+        if library.candidates[gameID] != nil || game.executablePath.isEmpty && !library.state(of: gameID).isBusy {
             ExecutablePickerCard(gameID: gameID)
         }
 

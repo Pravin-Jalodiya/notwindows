@@ -379,6 +379,9 @@ extension GameLibrary {
         for (id, state) in states where state.isBusy { stop(id) }
     }
 
+    /// Whether everything Windows programs need is installed.
+    var canRunGames: Bool { runtime.current != nil && !engines.installed.isEmpty && runtime.isRosettaInstalled }
+
     var runningCount: Int { states.values.filter(\.isRunning).count }
 
     // MARK: Quitting and coming back
@@ -452,18 +455,49 @@ extension GameLibrary {
         }
     }
 
-    /// Runs a new game's installer, then looks for what it installed.
+    /// Installs a new game from an installer, an archive or a disc image, then looks for what to start.
     func runInstaller(_ setup: URL, for id: UUID) {
         guard let activity = begin(id, "Preparing…") else { return }
         Notifications.prepare()
         activityTasks[id] = Task {
             defer { end(activity) }
             guard await prepare(id, for: activity), isCurrent(activity), let session = session(for: id) else { return }
-            progress(activity, "Running installer…")
             let started = Date()
+            var program = setup
+            var unpacked: URL?
+            var disc: SetupFile.Disc?
+            defer { if let disc { Task { await disc.eject() } } }
+            do {
+                if SetupFile.isArchive(setup) {
+                    progress(activity, "Unpacking…")
+                    let folder = Self.unusedFolder(named: session.game.fileName, in: session.game.driveC.appendingPathComponent("Games", isDirectory: true))
+                    try await SetupFile.unpack(setup, into: folder)
+                    guard isCurrent(activity) else {
+                        try? FileManager.default.removeItem(at: folder)
+                        return
+                    }
+                    guard let installer = await Self.onlyInstaller(in: folder) else { return await finishUnpacking(into: folder, for: id) }
+                    unpacked = folder
+                    program = installer
+                } else if SetupFile.isDisc(setup) {
+                    progress(activity, "Opening disc image…")
+                    disc = try await SetupFile.openDisc(setup)
+                    guard isCurrent(activity) else { return }
+                    guard let volume = disc?.volume, let installer = await Task.detached(operation: { SetupFile.installer(in: volume) }).value else {
+                        throw SetupFile.Problem.noInstaller
+                    }
+                    program = installer
+                }
+            } catch {
+                report("Couldn't open \(setup.lastPathComponent)", error)
+                return
+            }
+            // Only needed while the installer in it runs.
+            defer { if let unpacked { try? FileManager.default.removeItem(at: unpacked) } }
+            progress(activity, "Running installer…")
             let status: Int32
             do {
-                status = try await session.run(executable: setup, log: session.game.lastLogURL)
+                status = try await session.run(executable: program, log: session.game.lastLogURL)
                 // With another game running in the prefix the Wine server never goes idle, so trust the installer's
                 // own process to last until it's done.
                 if isCurrent(activity), !prefixMates(of: session.game).contains(where: { state(of: $0.id).isBusy }) {
@@ -474,7 +508,7 @@ extension GameLibrary {
                 report("The installer couldn't start", error)
                 return
             }
-            scanForExecutables(id, createdAfter: started)
+            let installed = await findPrograms(for: id, changedSince: started)
             guard isCurrent(activity) else { return }
             guard Self.installerSucceeded(status) else {
                 Notifications.finished("The installer reported a problem", session.game.name, since: started)
@@ -482,9 +516,43 @@ extension GameLibrary {
                            detail: "Exit status \(status). If the game was installed anyway, pick its executable.", tint: .orange), for: id)
                 return
             }
+            if let installed {
+                use(installed, for: id)
+                Notifications.finished("\(session.game.name) is installed", "It's ready to play.", since: started)
+                show(Toast(symbol: "checkmark.circle.fill", title: "\(session.game.name) is installed", detail: "It's ready to play.", tint: .green), for: id)
+                return
+            }
             Notifications.finished("\(session.game.name) is installed", "Pick its executable to finish adding it.", since: started)
             show(Toast(symbol: "checkmark.circle.fill", title: "Installer finished", detail: "Pick \(session.game.name)'s executable to finish adding it.", tint: .green), for: id)
         }
+    }
+
+    /// A game that comes as an archive is ready once it's unpacked. With one program in it, that's the game.
+    private func finishUnpacking(into folder: URL, for id: UUID) async {
+        guard let name = game(id)?.name else { return }
+        let installed = await findPrograms(for: id, in: folder)
+        let programs = (candidates[id] ?? []).filter { $0.score >= 0 }.map(\.url).filter { !SetupFile.isInstaller($0) }
+        if let game = installed ?? (programs.count == 1 ? InstalledGame(executable: programs[0]) : nil) {
+            use(game, for: id)
+            show(Toast(symbol: "checkmark.circle.fill", title: "\(name) is unpacked", detail: "It's ready to play.", tint: .green), for: id)
+        } else {
+            show(Toast(symbol: "checkmark.circle.fill", title: "\(name) is unpacked", detail: "Pick its executable to finish adding it.", tint: .green), for: id)
+        }
+    }
+
+    /// The installer in a folder that has nothing else to start.
+    nonisolated private static func onlyInstaller(in folder: URL) async -> URL? {
+        let programs = ExecutableScanner.scan(folder).map(\.url)
+        guard programs.allSatisfy(SetupFile.isInstaller) else { return nil }
+        // Archives often have one folder with everything in it.
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+        return SetupFile.installer(in: folder) ?? (files.count == 1 ? SetupFile.installer(in: files[0]) : nil)
+    }
+
+    nonisolated static func unusedFolder(named name: String, in parent: URL) -> URL {
+        let name = name.isEmpty ? "Game" : name
+        let names = [name] + (2...99).map { "\(name) \($0)" }
+        return names.map { parent.appendingPathComponent($0, isDirectory: true) }.first { !$0.exists } ?? parent.appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 
     /// Windows Installer also succeeds with 3010 and 1641, which ask for a restart. macOS only passes on the low byte.

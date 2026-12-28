@@ -52,6 +52,10 @@ final class GameLibrary {
     /// What each game's last log showed, read after it exits or when its page opens.
     private(set) var lastRunReports: [UUID: RunDiagnosis] = [:]
     var stopRequests: Set<UUID> = []
+    /// Steam's entry while it's being installed.
+    var steamInstall: UUID?
+    /// Fetches Valve's installer. Tests use one of their own.
+    @ObservationIgnored var downloadSteamSetup: () async throws -> URL = { try await Downloader.download(GameLibrary.steamSetup) { _ in } }
     /// Who owns each busy game's state, and the task doing the work. See GameLibrary+Running.
     @ObservationIgnored var activities: [UUID: Activity] = [:]
     @ObservationIgnored var activityTasks: [UUID: Task<Void, Never>] = [:]
@@ -388,12 +392,29 @@ final class GameLibrary {
         }
     }
 
-    func scanForExecutables(_ id: UUID, createdAfter: Date? = nil) {
-        guard let game = game(id) else { return }
-        let driveC = game.driveC
-        Task.detached(priority: .userInitiated) {
-            let found = ExecutableScanner.scan(driveC, createdAfter: createdAfter)
-            await MainActor.run { self.candidates[id] = found }
+    func scanForExecutables(_ id: UUID) {
+        Task { await findPrograms(for: id) }
+    }
+
+    /// Lists the programs in `folder`, or else the whole prefix, for the player to pick the game from. Returns what to
+    /// start when that's certain.
+    @discardableResult
+    func findPrograms(for id: UUID, in folder: URL? = nil, changedSince: Date? = nil) async -> InstalledGame? {
+        guard let driveC = game(id)?.driveC else { return nil }
+        let (found, installed) = await Task.detached(priority: .userInitiated) {
+            let found = ExecutableScanner.scan(folder ?? driveC, changedSince: changedSince)
+            return (found, InstalledGame.fromGOG(near: found.map(\.url), in: driveC, changedSince: changedSince))
+        }.value
+        candidates[id] = found
+        return installed
+    }
+
+    /// Finishes adding a game whose installer said what to start.
+    func use(_ installed: InstalledGame, for id: UUID) {
+        chooseExecutable(installed.executable, for: id)
+        update(id) {
+            if $0.arguments.isEmpty { $0.arguments = installed.arguments }
+            $0.workingDirectory = installed.workingDirectory?.path
         }
     }
 

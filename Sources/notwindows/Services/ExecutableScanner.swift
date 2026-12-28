@@ -14,17 +14,17 @@ enum ExecutableScanner {
         "internet explorer", "windows media player", "windows nt"]
     private static let noisyNames = ["unins", "setup", "install", "redist", "vcredist", "dxsetup", "crash", "report", "helper", "updater", "update", "launcherpatcher", "cefprocess", "webhelper", "dotnet", "uploader", "benchmark", "touchup", "cleanup", "easyanticheat_setup", "ue4prereq", "prereq"]
 
-    /// With `createdAfter`, files an installer just wrote rank first, which matters in prefixes shared with other games.
-    static func scan(_ driveC: URL, createdAfter: Date? = nil, limit: Int = 40) -> [Candidate] {
+    /// With `changedSince`, files an installer just wrote rank first, which matters in prefixes shared with other games.
+    static func scan(_ driveC: URL, changedSince: Date? = nil, limit: Int = 40) -> [Candidate] {
         guard let enumerator = FileManager.default.enumerator(
             at: driveC,
-            includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .isSymbolicLinkKey, .creationDateKey],
+            includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .isSymbolicLinkKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]
         ) else { return [] }
 
         var results: [Candidate] = []
         for case let url as URL in enumerator {
-            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .isSymbolicLinkKey, .creationDateKey])
+            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .isSymbolicLinkKey])
             let name = url.lastPathComponent.lowercased()
             if values?.isSymbolicLink == true {
                 enumerator.skipDescendants()
@@ -39,7 +39,7 @@ enum ExecutableScanner {
             guard url.pathExtension.lowercased() == "exe" else { continue }
             let size = Int64(values?.fileSize ?? 0)
             var score = score(url, name: name, size: size)
-            if let createdAfter, let created = values?.creationDate, created >= createdAfter { score += 40 }
+            if let changedSince, let changed = url.changeDate, changed >= changedSince { score += 40 }
             results.append(Candidate(url: url, size: size, score: score))
         }
         return results

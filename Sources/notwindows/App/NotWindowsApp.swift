@@ -17,11 +17,14 @@ enum AddGameMode: String, Identifiable {
 final class AppNavigation {
     var selection: SidebarItem? = .allGames
     var addGameMode: AddGameMode?
+    /// What the sheet for adding a game starts with.
+    var setupFile: URL?
     var searchText = ""
     /// Which games All Games lists.
     var scope = LibraryScope.installed
 
-    /// Adds dropped or opened files: executables become games, .app bundles are imported as wrappers.
+    /// Adds dropped or opened files: executables become games, setup files are offered to install from, and .app bundles
+    /// are imported as wrappers.
     func open(_ urls: [URL], into library: GameLibrary) {
         for url in urls {
             if url.scheme == "notwindows" {
@@ -34,6 +37,9 @@ final class AppNavigation {
                 continue
             }
             switch url.pathExtension.lowercased() {
+            case _ where SetupFile.isSetup(url):
+                setupFile = url
+                addGameMode = .installer
             case "app":
                 library.importWrapper(url)
                 if let game = library.games.last(where: { $0.externalPrefixPath?.hasPrefix(url.path) == true }) {
@@ -47,6 +53,10 @@ final class AppNavigation {
                 continue
             }
         }
+    }
+
+    func getSteam(into library: GameLibrary) {
+        if let id = library.getSteam() { selection = .game(id) }
     }
 
     func importWrapper(into library: GameLibrary) {
@@ -185,6 +195,7 @@ struct NotWindowsCommands: Commands {
                 .keyboardShortcut("n")
             Button("Install Game…") { navigation.addGameMode = .installer }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+            if library.canGetSteam { GetSteamButton(library: library, navigation: navigation) }
             Divider()
             Button("Import Sikarugir Wrapper…") { navigation.importWrapper(into: library) }
                 .keyboardShortcut("i", modifiers: [.command, .shift])

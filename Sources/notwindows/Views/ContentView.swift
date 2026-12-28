@@ -24,6 +24,7 @@ struct ContentView: View {
                 Menu {
                     Button("Add Installed Game…", systemImage: "plus.app") { navigation.addGameMode = .existing }
                     Button("Install from Setup File…", systemImage: "shippingbox") { navigation.addGameMode = .installer }
+                    if library.canGetSteam { GetSteamButton(library: library, navigation: navigation) }
                     Divider()
                     Button("Import Sikarugir Wrapper…", systemImage: "square.and.arrow.down") { navigation.importWrapper(into: library) }
                 } label: {

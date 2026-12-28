@@ -205,7 +205,7 @@ struct GameHeaderView: View {
 
     private func tagItems(_ state: RunState) -> [HeaderTag] {
         var items: [HeaderTag] = []
-        if game.executablePath.isEmpty {
+        if game.executablePath.isEmpty, !state.isBusy {
             items.append(HeaderTag(text: "No executable", symbol: "exclamationmark.triangle.fill", tint: .orange))
         }
         if let report {

@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 enum Panels {
     static let windowsExecutableTypes: [UTType] = ["exe", "msi", "bat", "lnk", "com"]
         .compactMap { UTType(filenameExtension: $0) }
+    /// What a game can be installed from besides an installer.
+    static let archiveTypes: [UTType] = ["zip", "iso"].compactMap { UTType(filenameExtension: $0) }
 
     @MainActor
     static func chooseFile(message: String, types: [UTType], directory: URL? = nil) -> URL? {
