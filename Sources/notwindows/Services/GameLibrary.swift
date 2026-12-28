@@ -52,6 +52,10 @@ final class GameLibrary {
     /// What each game's last log showed, read after it exits or when its page opens.
     private(set) var lastRunReports: [UUID: RunDiagnosis] = [:]
     var stopRequests: Set<UUID> = []
+    /// What each Steam in the library says is in its account.
+    var steamAccounts: [UUID: SteamAccount] = [:]
+    /// The games that are waiting for Steam, to be installed there, by app ID.
+    var steamInstallTasks: [Int: Task<Void, Never>] = [:]
     /// Steam's entry while it's being installed.
     var steamInstall: UUID?
     /// Fetches Valve's installer. Tests use one of their own.

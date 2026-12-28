@@ -946,7 +946,7 @@ private struct SteamGameCard: View {
         SettingsCard(title: "Steam", symbol: "cloud.fill", tint: .blue,
                      footer: "Play starts Steam in the background if needed, then launches the game directly so its own settings apply. A steam_appid.txt is added next to the executable so the game doesn't restart through the Steam client.") {
             if let appID = game?.steamAppID {
-                Link(destination: URL(string: "https://store.steampowered.com/app/\(appID)")!) {
+                Link(destination: SteamForMac.storePage(appID)) {
                     StatusPill(text: "App \(appID)", symbol: "arrow.up.right", tint: .blue)
                 }
                 .help("Open in the Steam store")
@@ -962,6 +962,12 @@ private struct SteamGameCard: View {
                 RowDivider()
                 SettingRow(title: "Install folder", detail: (folder as NSString).abbreviatingWithTildeInPath) {
                     Button("Show in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: folder)) }
+                }
+            }
+            if let game, let appID = game.steamAppID, library.hasMacVersion(game) {
+                RowDivider()
+                SettingRow(title: "Mac version", detail: "This game also has one, which doesn't need Wine.") {
+                    Button("Open in Steam for Mac") { SteamForMac.show(appID) }
                 }
             }
         }

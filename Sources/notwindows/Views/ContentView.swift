@@ -91,6 +91,8 @@ struct ContentView: View {
             LibraryGridView(filter: .favorites)
         case .recent:
             LibraryGridView(filter: .recent)
+        case .notInstalled:
+            NotInstalledView()
         default:
             LibraryGridView(filter: .all)
         }

@@ -154,7 +154,7 @@ extension LibraryTests {
             return try #require(bitmap.representation(using: .png, properties: [:]))
         }
 
-        @Test(arguments: ["7/library_600x900.jpg", "7/0a1b/library_600x900.jpg", "7_library_600x900.jpg"])
+        @Test(arguments: ["7/library_600x900.jpg", "7/0a1b/library_600x900.jpg", "7/0a1b/library_capsule.jpg", "7_library_600x900.jpg"])
         func usesTheCoverSteamHas(_ path: String) async throws {
             let (steam, game) = try fake.addSteam()
             try makeFile("drive_c/Program Files (x86)/Steam/appcache/librarycache/" + path, in: steam.prefixURL, contents: picture(.red))

@@ -2,14 +2,15 @@ import AppKit
 
 /// Finds a game's box art: in the Windows Steam client's own cache, or else from Steam's store.
 enum CoverArt {
-    /// The portrait cover Steam has downloaded for `appID`. Newer clients keep it in a folder named after its hash.
+    /// The portrait cover Steam has downloaded for `appID`. Newer clients keep it in a folder named after its hash, and
+    /// call it a capsule for games added since.
     static func inSteamCache(appID: Int, prefix: URL) -> Data? {
         guard let root = SteamLibraryScanner.steamRoot(in: prefix) else { return nil }
         let cache = root.appendingPathComponent("appcache/librarycache", isDirectory: true)
         let folder = cache.appendingPathComponent(String(appID), isDirectory: true)
         let inside = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).sorted { $0.path < $1.path }
         return ([folder, cache] + inside.filter(\.isDirectoryURL)).lazy
-            .flatMap { [$0.appendingPathComponent("library_600x900.jpg"), $0.appendingPathComponent("\(appID)_library_600x900.jpg")] }
+            .flatMap { folder in ["library_600x900.jpg", "library_capsule.jpg", "\(appID)_library_600x900.jpg"].map(folder.appendingPathComponent) }
             .compactMap { try? Data(contentsOf: $0) }
             .first(where: isImage)
     }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SidebarItem: Hashable {
-    case allGames, favorites, recent
+    case allGames, favorites, recent, notInstalled
     case game(UUID)
 
     var gameID: UUID? { if case .game(let id) = self { id } else { nil } }

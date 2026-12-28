@@ -34,6 +34,13 @@ struct SidebarView: View {
                     .tag(SidebarItem.favorites)
                 SmartListRow(filter: .recent, isSelected: navigation.selection == .recent)
                     .tag(SidebarItem.recent)
+                let notInstalled = library.notInstalled.count
+                if notInstalled > 0 {
+                    SmartListRow(title: NotInstalledView.title, symbol: NotInstalledView.symbol, tint: NotInstalledView.tint,
+                                 isSelected: navigation.selection == .notInstalled)
+                        .badge(notInstalled)
+                        .tag(SidebarItem.notInstalled)
+                }
             } header: {
                 SidebarHeader(title: "Library")
             }
@@ -122,16 +129,18 @@ extension SidebarHeader where Icon == EmptyView {
 }
 
 private struct SmartListRow: View {
-    let filter: LibraryFilter
+    let title: String
+    let symbol: String
+    let tint: Color
     let isSelected: Bool
     @State private var bounce = 0
     @State private var hovering = false
 
     var body: some View {
         Label {
-            Text(filter.title)
+            Text(title)
         } icon: {
-            SymbolTile(symbol: filter.symbol, tint: filter.tint, bounce: bounce)
+            SymbolTile(symbol: symbol, tint: tint, bounce: bounce)
                 .liftedIcon(hovering || isSelected)
         }
         .contentShape(Rectangle())
@@ -140,6 +149,12 @@ private struct SmartListRow: View {
             if selected { bounce += 1 }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.55), value: isSelected)
+    }
+}
+
+private extension SmartListRow {
+    init(filter: LibraryFilter, isSelected: Bool) {
+        self.init(title: filter.title, symbol: filter.symbol, tint: filter.tint, isSelected: isSelected)
     }
 }
 

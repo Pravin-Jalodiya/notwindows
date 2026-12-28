@@ -74,6 +74,7 @@ extension GameLibrary {
             // Without Steam's folder, as on a drive that isn't connected, there's nothing to conclude.
             guard SteamLibraryScanner.steamRoot(in: prefix) != nil else { return }
             let known = SteamLibraryScanner.knownAppIDs(in: prefix)
+            let account = SteamAccount.read(launcherID: launcherID, prefix: prefix, knownAppIDs: known)
             let apps = SteamLibraryScanner.installedApps(in: prefix)
             // Looking for an executable means searching the game's folder, so only for games that have none.
             let wanted = Set(apps.map(\.appID)).filter { current[$0]?.executableURL?.exists != true }
@@ -83,7 +84,10 @@ extension GameLibrary {
                 return (app, SteamLibraryScanner.officialExecutable(of: app, appInfo: appInfo[app.appID])
                     ?? SteamLibraryScanner.mainExecutable(in: app.installDirectory, name: app.name))
             }
-            await MainActor.run { self.applySteamScan(executables, knownAppIDs: known, launcherID: launcherID, announce: announce) }
+            await MainActor.run {
+                self.applySteamScan(executables, knownAppIDs: known, launcherID: launcherID, announce: announce)
+                if self.steamAccounts[launcherID] != account { self.steamAccounts[launcherID] = account }
+            }
         }
     }
 
@@ -228,28 +232,44 @@ extension GameLibrary {
             alert = AppAlert(title: "Steam not found", message: "This game's Steam entry was removed from the library.")
             return false
         }
+        progress(run, "Waiting for Steam…")
+        return await waitForSteam(launcher, toDo: .play, with: game.name) { self.isCurrent(run) }
+    }
+
+    /// What Steam is needed for.
+    enum SteamErrand {
+        case play, install
+
+        var reason: String { self == .play ? "to start" : "to install" }
+        var button: String { self == .play ? "Play" : "Install" }
+    }
+
+    /// Starts Steam if it isn't running and waits until it's signed in, or returns false. Steam only shows its window for
+    /// an install, which goes on there.
+    func waitForSteam(_ launcher: Game, toDo errand: SteamErrand, with name: String, isWanted: () -> Bool) async -> Bool {
         alert = nil
         // Steam gets a launch of its own, so cancelling the game leaves it alone.
-        if state(of: launcher.id) == .idle { startLaunch(launcher.id, hidden: true) }
-        progress(run, "Waiting for Steam…")
+        if state(of: launcher.id) == .idle { startLaunch(launcher.id, hidden: errand == .play) }
 
-        var deadline = Date().addingTimeInterval(steamSignInTimeout)
+        // With its window open, the player can be typing a password.
+        let timeout = errand == .play ? steamSignInTimeout : steamSignInTimeout * 4
+        var deadline = Date().addingTimeInterval(timeout)
         var nextQuery = Date.distantPast
         var wasRunning = false
         while Date() < deadline {
-            guard isCurrent(run) else { return false }
+            guard isWanted() else { return false }
             switch state(of: launcher.id) {
             case .idle:
                 // A launch that failed has already said why.
-                if alert == nil { reportSteamClosed(before: game) }
+                if alert == nil { reportSteamClosed(name, errand) }
                 return false
             case .preparing:
                 // Setting up its prefix doesn't count towards signing in.
-                deadline = Date().addingTimeInterval(steamSignInTimeout)
+                deadline = Date().addingTimeInterval(timeout)
             case .running(let since):
                 let prefix = launcher.prefixURL
                 let status = await Task.detached { SteamSignIn.status(since: since, prefix: prefix) }.value
-                if status == true { return isCurrent(run) && stillRunning(launcher, before: game) }
+                if status == true { return isWanted() && stillRunning(launcher, name, errand) }
                 // Offline mode never logs on, and a long-running client's log may have moved on. The registry knows
                 // then, but asking it starts a Wine program, so a client that has just started gets a moment first.
                 if !wasRunning {
@@ -259,28 +279,28 @@ extension GameLibrary {
                 if Date() >= nextQuery, let session = session(for: launcher.id) {
                     let user = await session.registryValue(key: #"HKCU\Software\Valve\Steam\ActiveProcess"#, name: "ActiveUser")
                     if let user, let id = UInt64(user.replacingOccurrences(of: "0x", with: ""), radix: 16), id != 0 {
-                        return isCurrent(run) && stillRunning(launcher, before: game)
+                        return isWanted() && stillRunning(launcher, name, errand)
                     }
                     nextQuery = Date().addingTimeInterval(5)
                 }
             }
             try? await Task.sleep(for: .milliseconds(500))
         }
-        guard isCurrent(run) else { return false }
+        guard isWanted() else { return false }
         alert = AppAlert(title: "Steam isn't signed in",
-                         message: "\(game.name) needs Steam to be signed in. Open Steam from its page, sign in, then press Play again.")
+                         message: "\(name) needs Steam to be signed in. Open Steam from its page, sign in, then press \(errand.button) again.")
         return false
     }
 
     /// The sign-in checks take a moment, in which Steam can be stopped.
-    private func stillRunning(_ launcher: Game, before game: Game) -> Bool {
+    private func stillRunning(_ launcher: Game, _ name: String, _ errand: SteamErrand) -> Bool {
         if state(of: launcher.id).isRunning { return true }
-        reportSteamClosed(before: game)
+        reportSteamClosed(name, errand)
         return false
     }
 
-    func reportSteamClosed(before game: Game) {
-        alert = AppAlert(title: "Steam was closed", message: "\(game.name) needs Steam to start.")
+    func reportSteamClosed(_ name: String, _ errand: SteamErrand) {
+        alert = AppAlert(title: "Steam was closed", message: "\(name) needs Steam \(errand.reason).")
     }
 
     /// Whether Steam is running without a window on screen. One the player just started gets a moment to open its window,
@@ -304,16 +324,18 @@ extension GameLibrary {
     func showSteamWindow(_ launcherID: UUID) {
         guard state(of: launcherID).isRunning, let launcher = game(launcherID) else { return }
         do { try openInSteam("steam://open/main", launcher: launcher) } catch { return report("Couldn't open Steam", error) }
-        Task {
-            // macOS opens it behind notwindows' own window, unless notwindows lets it go in front.
-            let deadline = Date().addingTimeInterval(10)
-            while Date() < deadline, NSApp.isActive {
-                if let owner = SteamWindow.owner(among: await steamProcesses(launcher)) {
-                    NSRunningApplication(processIdentifier: owner)?.activate(from: .current)
-                    return
-                }
-                try? await Task.sleep(for: .milliseconds(200))
+        Task { await bringSteamToFront(launcher) }
+    }
+
+    /// macOS opens Steam's window behind notwindows' own, unless notwindows lets it go in front.
+    func bringSteamToFront(_ launcher: Game) async {
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline, NSApp?.isActive == true {
+            if let owner = SteamWindow.owner(among: await steamProcesses(launcher)) {
+                NSRunningApplication(processIdentifier: owner)?.activate(from: .current)
+                return
             }
+            try? await Task.sleep(for: .milliseconds(200))
         }
     }
 

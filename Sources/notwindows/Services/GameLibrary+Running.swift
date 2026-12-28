@@ -251,7 +251,7 @@ extension GameLibrary {
 
         // Preparing can take a while, and without Steam the game would only complain and close.
         if game.isSteamGame, let launcher = launcher(of: game), !state(of: launcher.id).isRunning {
-            reportSteamClosed(before: game)
+            reportSteamClosed(game.name, .play)
             return false
         }
 

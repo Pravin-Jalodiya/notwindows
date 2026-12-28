@@ -64,6 +64,7 @@ enum DebugSnapshots {
             case "all": navigation.selection = .allGames
             case "favorites": navigation.selection = .favorites
             case "recent": navigation.selection = .recent
+            case "notinstalled": navigation.selection = .notInstalled
             default:
                 if let game = library.games.first(where: { $0.name == argument }) { navigation.selection = .game(game.id) }
             }
