@@ -71,6 +71,19 @@ enum LibraryScope: String, CaseIterable, Identifiable {
 
 enum LibraryLayout: String { case grid, list }
 
+struct LibraryLayoutPicker: View {
+    @Binding var layout: LibraryLayout
+
+    var body: some View {
+        Picker("Layout", selection: $layout) {
+            Label("Grid", systemImage: "square.grid.2x2").tag(LibraryLayout.grid)
+            Label("List", systemImage: "list.bullet").tag(LibraryLayout.list)
+        }
+        .pickerStyle(.segmented)
+        .help("Show games as a grid or a list")
+    }
+}
+
 extension GameLibrary {
     func games(in scope: LibraryScope) -> [Game] {
         switch scope {
@@ -136,6 +149,8 @@ struct LibraryGridView: View {
 
     private static let cardWidth: CGFloat = 168
     private static let cardSpacing: CGFloat = 24
+    static let rowSpacing: CGFloat = 28
+    static let columns = [GridItem(.adaptive(minimum: cardWidth, maximum: 210), spacing: cardSpacing, alignment: .top)]
 
     private var games: [Game] {
         var result = filter == .all ? library.games(in: navigation.scope) : library.shownGames
@@ -253,14 +268,7 @@ struct LibraryGridView: View {
         .navigationSubtitle([filter == .all && navigation.scope != .installed ? navigation.scope.title : nil,
                              games.isEmpty ? nil : "\(games.count) game\(games.count == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " · "))
         .toolbar {
-            ToolbarItem {
-                Picker("Layout", selection: $layout) {
-                    Label("Grid", systemImage: "square.grid.2x2").tag(LibraryLayout.grid)
-                    Label("List", systemImage: "list.bullet").tag(LibraryLayout.list)
-                }
-                .pickerStyle(.segmented)
-                .help("Show games as a grid or a list")
-            }
+            ToolbarItem { LibraryLayoutPicker(layout: $layout) }
             if filter == .all {
                 ToolbarItem {
                     @Bindable var navigation = navigation
@@ -300,7 +308,7 @@ struct LibraryGridView: View {
                 }
             }
         } else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.cardWidth, maximum: 210), spacing: Self.cardSpacing)], spacing: 28) {
+            LazyVGrid(columns: Self.columns, spacing: Self.rowSpacing) {
                 ForEach(Array(games.enumerated()), id: \.element.id) { index, game in
                     GameCard(game: game, showsPlaytime: filter != .recent && sort == .playtime, isHighlighted: isFocused && highlighted == game.id)
                         .staggeredAppear(startIndex + index, id: game.id)
@@ -516,6 +524,105 @@ struct PillButton: View {
 
 // MARK: - Card
 
+/// The square picture of a card, with what can be done with the game over its lower edge.
+struct GameTile<Icon: View, Action: View>: View {
+    let cover: NSImage?
+    let backdrop: NSImage?
+    let palette: IconPalette?
+    let isHovering: Bool
+    let showsAction: Bool
+    /// Stands in for a missing cover.
+    @ViewBuilder let icon: Icon
+    @ViewBuilder let action: Action
+
+    var body: some View {
+        ZStack {
+            ArtworkBackground(backdrop: backdrop, palette: palette)
+            if let cover {
+                // Whole, since titles sit at the edges of box art.
+                Color.clear.overlay {
+                    Image(nsImage: cover)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.15)))
+                }
+                .padding(12)
+                .shadow(color: .black.opacity(0.45), radius: isHovering ? 16 : 9, y: isHovering ? 10 : 4)
+                .scaleEffect(isHovering ? 1.03 : 1)
+            } else {
+                icon
+            }
+
+            if showsAction {
+                LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .center, endPoint: .bottom)
+                    .transition(.opacity)
+                VStack {
+                    Spacer()
+                    action
+                        .padding(.bottom, 14)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(.white.opacity(isHovering ? 0.3 : 0.12), lineWidth: 1)
+        }
+    }
+}
+
+/// A short note in the corner of a tile.
+struct TileBadge: View {
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        Label(title, systemImage: symbol)
+            .font(.caption2.weight(.bold))
+            .labelStyle(.titleAndIcon)
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(.ultraThinMaterial, in: Capsule())
+            .padding(8)
+    }
+}
+
+/// A tile's main button.
+struct TileButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.callout.weight(.semibold))
+            .padding(.horizontal, 16)
+            .frame(height: 30)
+            .background(.white, in: Capsule())
+            .foregroundStyle(.black)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
+    }
+}
+
+struct TileCancelButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Cancel").font(.callout.weight(.semibold))
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 30)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .background(.ultraThinMaterial, in: Capsule())
+        .help("Cancel")
+    }
+}
+
 struct GameCard: View {
     @Environment(GameLibrary.self) private var library
     @Environment(AppNavigation.self) private var navigation
@@ -532,44 +639,14 @@ struct GameCard: View {
         let palette = library.palettes[game.id]
 
         VStack(alignment: .leading, spacing: 10) {
-            ZStack {
-                ArtworkBackground(backdrop: library.backdrops[game.id], palette: palette)
-                if let cover = library.covers[game.id] {
-                    // Whole, since titles sit at the edges of box art.
-                    Color.clear.overlay {
-                        Image(nsImage: cover)
-                            .resizable()
-                            .interpolation(.high)
-                            .aspectRatio(contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.15)))
-                    }
-                    .padding(12)
-                    .shadow(color: .black.opacity(0.45), radius: isHovering ? 16 : 9, y: isHovering ? 10 : 4)
-                    .scaleEffect(isHovering ? 1.03 : 1)
-                } else {
-                    GameIconView(icon: icon, size: 88)
-                        .shadow(color: .black.opacity(0.4), radius: isHovering ? 16 : 9, y: isHovering ? 10 : 4)
-                        .scaleEffect(isHovering ? 1.08 : 1)
-                        .offset(y: isHovering && state == .idle ? -6 : 0)
-                }
-
-                if isHovering || state.isBusy {
-                    LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .center, endPoint: .bottom)
-                        .transition(.opacity)
-                    VStack {
-                        Spacer()
-                        playOverlay(state)
-                            .padding(.bottom, 14)
-                    }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(.white.opacity(isHovering ? 0.3 : 0.12), lineWidth: 1)
+            GameTile(cover: library.covers[game.id], backdrop: library.backdrops[game.id], palette: palette,
+                     isHovering: isHovering, showsAction: isHovering || state.isBusy) {
+                GameIconView(icon: icon, size: 88)
+                    .shadow(color: .black.opacity(0.4), radius: isHovering ? 16 : 9, y: isHovering ? 10 : 4)
+                    .scaleEffect(isHovering ? 1.08 : 1)
+                    .offset(y: isHovering && state == .idle ? -6 : 0)
+            } action: {
+                playOverlay(state)
             }
             .overlay {
                 if state.isRunning { RunningGlow() }
@@ -578,14 +655,7 @@ struct GameCard: View {
                 if isHighlighted || isDropTargeted { RoundedRectangle(cornerRadius: 21, style: .continuous).inset(by: -4).strokeBorder(Color.accentColor, lineWidth: 3) }
             }
             .overlay(alignment: .topLeading) {
-                if game.isSteamGame {
-                    Label("Steam", systemImage: "cloud.fill")
-                        .font(.caption2.weight(.bold))
-                        .labelStyle(.titleAndIcon)
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .padding(8)
-                }
+                if game.isSteamGame { TileBadge(title: "Steam", symbol: "cloud.fill") }
             }
             .overlay(alignment: .topTrailing) {
                 if game.isFavorite {
@@ -651,30 +721,13 @@ struct GameCard: View {
                 playBounce += 1
                 library.play(game.id)
             } label: {
-                Label("Play", systemImage: "play.fill")
-                    .symbolEffect(.bounce, value: playBounce)
-                    .font(.callout.weight(.semibold))
-                    .padding(.horizontal, 16)
-                    .frame(height: 30)
+                Label("Play", systemImage: "play.fill").symbolEffect(.bounce, value: playBounce)
             }
-            .buttonStyle(.plain)
-            .background(.white, in: Capsule())
-            .foregroundStyle(.black)
-            .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
+            .buttonStyle(TileButtonStyle())
             .disabled(game.executablePath.isEmpty)
+            .opacity(game.executablePath.isEmpty ? 0.5 : 1)
         case .preparing:
-            Button { library.stop(game.id) } label: {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Cancel").font(.callout.weight(.semibold))
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 30)
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .background(.ultraThinMaterial, in: Capsule())
-            .help("Cancel")
+            TileCancelButton { library.stop(game.id) }
         case .running:
             Button { library.stop(game.id) } label: {
                 Label("Stop", systemImage: "stop.fill")
