@@ -32,6 +32,8 @@ struct SessionHeartbeat: Codable {
     var startedHidden: Bool?
     /// What was measured so far.
     var performance: PerformanceRecord?
+    /// The renderer it was launched with this once, instead of the one in its settings.
+    var triedRenderer: String?
 
     static func starting(at start: Date, setup: KnownGoodSetup?, logsFrames: Bool = false, startedHidden: Bool = false) -> SessionHeartbeat {
         let awake = ProcessInfo.processInfo.systemUptime
@@ -182,26 +184,27 @@ extension GameLibrary {
 
     // MARK: Launching
 
-    func play(_ id: UUID) {
+    /// `renderer` replaces the one in the game's settings for this launch only.
+    func play(_ id: UUID, trying renderer: RendererChoice? = nil) {
         guard state(of: id) == .idle, let game = game(id) else { return }
         guard let executable = game.executableURL, executable.exists else {
             alert = AppAlert(title: "Executable not found", message: "Choose the game's executable in its General settings.")
             return
         }
-        startLaunch(id, message: game.isSteamGame ? "Starting Steam…" : "Starting…")
+        startLaunch(id, message: game.isSteamGame ? "Starting Steam…" : "Starting…", trying: renderer)
     }
 
     /// `hidden` starts Steam without its window.
-    func startLaunch(_ id: UUID, message: String = "Starting…", hidden: Bool = false) {
+    func startLaunch(_ id: UUID, message: String = "Starting…", hidden: Bool = false, trying renderer: RendererChoice? = nil) {
         guard let run = begin(id, message) else { return }
         flushEdits()
         activityTasks[id] = Task {
-            if await !launch(run, hidden: hidden) { end(run) }
+            if await !launch(run, hidden: hidden, trying: renderer) { end(run) }
         }
     }
 
     /// Takes a claimed game from preparing to running. Returns false if it couldn't start or was stopped on the way.
-    private func launch(_ run: Activity, hidden: Bool) async -> Bool {
+    private func launch(_ run: Activity, hidden: Bool, trying renderer: RendererChoice?) async -> Bool {
         let id = run.gameID
         guard let game = game(id), let executable = game.executableURL else { return false }
         if game.isSteamGame {
@@ -211,7 +214,14 @@ extension GameLibrary {
         }
         guard await prepare(id, for: run), isCurrent(run), var session = session(for: id) else { return false }
         // Settings can be changed while the game runs, so what it was launched with is noted here.
-        let setup = self.game(id).map(KnownGoodSetup.init)
+        var setup = self.game(id).map(KnownGoodSetup.init)
+        if let renderer {
+            renderer.apply(to: &session.game.settings)
+            if var tried = setup {
+                renderer.apply(to: &tried.settings)
+                setup = tried
+            }
+        }
         if session.game.isSteamGame {
             await applySteamInstallScript(for: session.game, session: session, run: run)
             guard isCurrent(run) else { return false }
@@ -267,9 +277,11 @@ extension GameLibrary {
                     self.finishRun(run, status: status)
                 }
             }
-            markRunning(run, .starting(at: started, setup: setup, logsFrames: session.logsFrames, startedHidden: hidden))
+            var heartbeat = SessionHeartbeat.starting(at: started, setup: setup, logsFrames: session.logsFrames, startedHidden: hidden)
+            heartbeat.triedRenderer = renderer?.name
+            markRunning(run, heartbeat)
             update(id) { $0.lastPlayedAt = started }
-            show(Toast(symbol: "play.fill", title: "Launching \(game.name)", detail: game.settings.direct3DBackend.title), for: id)
+            show(Toast(symbol: "play.fill", title: "Launching \(game.name)", detail: renderer.map { "With \($0.name) this time" } ?? game.settings.direct3DBackend.title), for: id)
             return true
         } catch {
             report("Couldn't launch \(game.name)", error)

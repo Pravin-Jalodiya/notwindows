@@ -5,8 +5,8 @@ import SwiftUI
 struct PerformanceCard: View {
     @Environment(GameLibrary.self) private var library
     let gameID: UUID
-    /// Whether another renderer could draw the game.
-    var hasOtherRenderers = true
+    /// The ones that can draw the game.
+    var renderers: [RendererChoice] = []
 
     var body: some View {
         if let game = library.game(gameID) {
@@ -37,11 +37,12 @@ struct PerformanceCard: View {
                     Divider().opacity(0.5)
                     RendererResults(results: results)
                 }
+                if live == nil { comparison(of: game) }
                 if game.lastPerformance != nil || !results.isEmpty {
                     Divider().opacity(0.5)
                     HStack(spacing: 14) {
                         Text(!results.isEmpty ? "Each renderer's latest session of a minute or more. To compare them fairly, play the same part of the game with the same graphics settings."
-                                : hasOtherRenderers ? "Choose another renderer in Graphics and play again to compare the two here." : "")
+                                : renderers.count > 1 && game.isMeasured ? "To compare renderers fairly, play the same part of the game for a minute or more with each." : "")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -51,6 +52,40 @@ struct PerformanceCard: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
+                }
+            }
+        }
+    }
+
+    /// Which renderer did better, and trying the others.
+    @ViewBuilder
+    private func comparison(of game: Game) -> some View {
+        let state = library.state(of: gameID)
+        if let verdict = RendererVerdict(game.rendererResults, among: renderers), let best = renderers.first(where: { $0.name == verdict.best.renderer }) {
+            Divider().opacity(0.5)
+            SettingRow(title: verdict.text) {
+                if verdict.kind != .equal, !best.isUsed(by: game.settings) {
+                    Button("Use \(best.name)") { library.update(gameID) { best.apply(to: &$0.settings) } }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        let others = renderers.filter { !$0.isUsed(by: game.settings) }
+        if game.isMeasured, game.rendererResults.contains(where: { record in renderers.contains { $0.name == record.renderer } }), !others.isEmpty {
+            Divider().opacity(0.5)
+            if game.settings.frameLimit > 0 {
+                SettingRow(title: "Compare renderers", detail: "The frame limit holds them all to \(game.settings.frameLimit) fps. Turn it off to see which one is faster.") {
+                    Button("Turn Off Limit") { library.update(gameID) { $0.settings.frameLimit = 0 } }
+                }
+            } else {
+                SettingRow(title: "Compare renderers", detail: "Plays the game with another one this once. Its settings stay as they are.") {
+                    HStack(spacing: 8) {
+                        ForEach(others) { renderer in
+                            Button("Play with \(renderer.name)") { library.play(gameID, trying: renderer) }
+                        }
+                    }
+                    .fixedSize()
+                    .disabled(state.isBusy || game.executablePath.isEmpty)
                 }
             }
         }
@@ -209,8 +244,7 @@ private struct RendererResults: View {
 private extension PerformanceRecord {
     /// The settings that kept the frame rate down, which make a comparison unfair.
     var restraints: String? {
-        let limit = ["DXMT", "DXVK", "D9VK", "D3DMetal"].contains(renderer) ? frameLimit.map { "limited to \($0) fps" } : nil
-        let parts = [limit, isRetina == true ? "Retina" : nil].compactMap { $0 }
+        let parts = [heldTo.map { "limited to \($0) fps" }, isRetina == true ? "Retina" : nil].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

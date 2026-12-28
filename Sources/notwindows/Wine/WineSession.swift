@@ -39,7 +39,7 @@ enum WineTool: String, CaseIterable, Identifiable {
 
 /// Everything needed to run Wine for one game: its prefix, engine, runtime and settings.
 struct WineSession {
-    let game: Game
+    var game: Game
     let engine: Engine
     let runtime: Runtime
     /// Set when the game runs through rosettax87.

@@ -639,6 +639,8 @@ final class GameLibrary {
 
     /// `heartbeat` knows what the game was launched with; without it, its current settings are taken.
     func recordSession(_ session: PlaySession, heartbeat: SessionHeartbeat? = nil, for id: UUID, announce: Bool = true) {
+        var session = session
+        session.triedRenderer = heartbeat?.triedRenderer
         let elapsed = session.duration
         if let game = game(id) { try? FileManager.default.removeItem(at: game.heartbeatURL) }
         let performance = heartbeat?.performance.flatMap { $0.isWorthKeeping ? $0 : nil }
@@ -650,8 +652,8 @@ final class GameLibrary {
             if !game.isSteamLauncher { game.lastPlayedAt = heartbeat?.lastSeen ?? session.start.addingTimeInterval(elapsed) }
             if let performance { game.keep(performance) }
             // A session that ended in an error doesn't replace a setup that worked. Some games always end that way, so
-            // without one it still counts.
-            if session.isLong, !session.endedInError || game.knownGood == nil {
+            // without one it still counts. Trying a renderer doesn't make it the player's setup.
+            if session.isLong, session.triedRenderer == nil, !session.endedInError || game.knownGood == nil {
                 game.knownGood = (heartbeat?.setup ?? KnownGoodSetup(game: game)).proven(by: session)
             }
         }
@@ -665,7 +667,10 @@ final class GameLibrary {
             await diagnoseLastRun(id)
             guard announce, let game = game(id) else { return }
             let fixes = lastRunReports[id]?.suggestions.count ?? 0
-            if session.isQuickCrash {
+            if let renderer = session.triedRenderer, session.endedInError, elapsed < PlaySession.quickCrashLimit {
+                show(Toast(symbol: "exclamationmark.triangle.fill", title: "\(game.name) quit after \(Int(elapsed.rounded())) s with \(renderer)",
+                           detail: "Its settings are as they were.", tint: .orange), for: id)
+            } else if session.isQuickCrash {
                 let detail = fixes > 0 ? "Found \(fixes) possible fix\(fixes == 1 ? "" : "es") in the log" : "See the General tab for what the log shows"
                 show(Toast(symbol: "exclamationmark.triangle.fill", title: "\(game.name) quit after \(Int(elapsed.rounded())) s", detail: detail, tint: .orange), for: id)
             } else {

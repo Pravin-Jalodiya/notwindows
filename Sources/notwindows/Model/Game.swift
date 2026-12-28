@@ -214,8 +214,11 @@ struct PlaySession: Codable, Hashable {
     var exitCode: Int32?
     /// Ended with notwindows' Stop button.
     var wasStopped = false
+    /// The renderer it was played with once, to try it.
+    var triedRenderer: String?
 
-    var isQuickCrash: Bool { endedInError && duration < Self.quickCrashLimit }
+    /// A try with another renderer that fails says nothing about the game's own settings.
+    var isQuickCrash: Bool { endedInError && duration < Self.quickCrashLimit && triedRenderer == nil }
     var isLong: Bool { duration >= Self.knownGoodAfter }
     /// Stopping a game makes it exit with an error, which says nothing about the setup.
     var endedInError: Bool { !wasStopped && (exitCode ?? 0) != 0 }

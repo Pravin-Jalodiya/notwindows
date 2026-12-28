@@ -335,8 +335,8 @@ struct GameSettingsPage: View {
     private var performance: some View {
         let sync = launcher?.settings ?? game.settings
         if !game.isSteamLauncher {
-            // Only D3DMetal has Direct3D 12.
-            PerformanceCard(gameID: gameID, hasOtherRenderers: !lacksRendererHooks && report?.graphicsAPI != .d3d12 && report?.graphicsAPI != .openGL)
+            PerformanceCard(gameID: gameID, renderers: lacksRendererHooks ? [] : RendererChoice.fitting(
+                api: report?.graphicsAPI, is64Bit: report?.is64Bit, measured: game.lastPerformance?.renderer))
         }
 
         SettingsCard(title: "Synchronization", symbol: "arrow.triangle.2.circlepath", tint: .green,
